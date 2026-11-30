@@ -4,7 +4,6 @@ import dotenv from 'dotenv';
 import http from 'http';
 import { Server } from 'socket.io';
 import mongoose from 'mongoose';
-import { MessageModel } from './models/Message';
 
 // Load environment variables from a .env file into process.env
 // This keeps sensitive data like database passwords safe and out of the code
@@ -55,61 +54,11 @@ app.use('/api/servers', serverRoutes);
 // Use our Channel Routes
 app.use('/api/channels', channelRoutes);
 
-// Import the new bot manager
-import { handleBots } from './bots/botManager';
+// Import the Socket.io setup handler
+import { setupSocket } from './socket/socketHandler';
 
-// Real-time Chat Logic Setup with Socket.io
-io.on('connection', (socket) => {
-  console.log(`A user connected with ID: ${socket.id}`);
-
-  // Listen for a user joining a specific channel
-  socket.on('joinChannel', async (channelId: string) => {
-    socket.rooms.forEach((room) => {
-      if (room !== socket.id) {
-        socket.leave(room);
-      }
-    });
-
-    socket.join(channelId);
-    console.log(`Socket ${socket.id} joined channel ${channelId}`);
-
-    try {
-      const previousMessages = await MessageModel.find({ channelId }).sort({ createdAt: 1 }).limit(50);
-      socket.emit('messageHistory', previousMessages);
-    } catch (err) {
-      console.error("Failed to load message history for channel", err);
-    }
-  });
-
-  // Listen for 'sendMessage' events from the frontend
-  socket.on('sendMessage', async (data: { user: string; text: string; channelId: string }) => {
-    if (!data.channelId) return;
-
-    try {
-      // 1. Save the new message
-      const newMessage = new MessageModel({ 
-        user: data.user, 
-        text: data.text,
-        channelId: data.channelId
-      });
-      await newMessage.save();
-
-      // 2. Broadcast to human users
-      io.to(data.channelId).emit('receiveMessage', newMessage);
-
-      // 3. NEW BOT SYSTEM: Pass the message to our Bot Manager
-      // We don't await this because we don't want bots to slow down the chat for humans!
-      handleBots(newMessage, io);
-
-    } catch (err) {
-      console.error("Error handling message:", err);
-    }
-  });
-
-  socket.on('disconnect', () => {
-    console.log(`User disconnected: ${socket.id}`);
-  });
-});
+// Initialize all real-time Socket.io events (Auth, Presence, Typing, Threads, Reactions, Edit/Delete)
+setupSocket(io);
 
 // Database connection string from .env (fallback to a local test database)
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/devcord';
